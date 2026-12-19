@@ -19,7 +19,8 @@ const DIAS = ['dom', 'seg', 'ter', 'qua', 'qui', 'sex', 'sáb'];
 const DIAS_LONGOS = ['domingo', 'segunda', 'terça', 'quarta', 'quinta', 'sexta', 'sábado'];
 const MESES = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const STATUS = { a_fazer: 'A fazer', fazendo: 'Fazendo', aguardando: 'Aguardando', feita: 'Feita' };
-const CATEG = { prova: 'Prova', trabalho: 'Trabalho', licao: 'Lição', estudo: 'Estudo' };
+const CATEG = { prova: 'Prova', trabalho: 'Trabalho', licao: 'Lição', estudo: 'Estudo', avaliacao: 'Avaliação' };
+const CONCEITOS = { F: 'Fraco', I: 'Insuficiente', S: 'Suficiente', B: 'Bom', MB: 'Muito Bom' };
 const TIPO = { rotina: 'Rotina', escola: 'Escola', avulsa: 'Avulsa' };
 const SIT = {
   atrasada: ['Atrasada', 'red'], hoje: ['Hoje', 'amber'], amanha: ['Amanhã', 'blue'], semana: ['Esta semana', 'blue'],
@@ -200,6 +201,7 @@ function dadosDemo() {
 /* ================= cálculos ================= */
 function agendada(r, dia) {
   if (!r.ativa) return false;
+  if (r.ate && dia > r.ate) return false;
   if (dia < diaLocal(r.criado_em)) return false;
   return !r.dias_semana?.length || r.dias_semana.includes(dow(dia));
 }
@@ -361,22 +363,27 @@ function telaAgenda() {
   const ultimo = iso(new Date(y, m, 0));
   const semanas = Math.ceil((diffDias(ini, ultimo) + 1) / 7);
   const comData = S.tarefas.filter((t) => t.tipo !== 'rotina' && t.prazo);
+  // No calendário entram só as rotinas que não são de todo dia (ex.: apoio da sexta), para não lotar as células.
+  const rotinasAgenda = S.tarefas.filter((t) => t.tipo === 'rotina' && t.dias_semana?.length && t.dias_semana.length < 5);
   const h = hoje();
   let celulas = '';
   for (let i = 0; i < semanas * 7; i++) {
     const d = addDias(ini, i);
-    const its = comData.filter((t) => t.prazo === d).sort((a, b) => (ehAvaliacao(b) ? 1 : 0) - (ehAvaliacao(a) ? 1 : 0));
+    const its = [
+      ...comData.filter((t) => t.prazo === d).sort((a, b) => (ehAvaliacao(b) ? 1 : 0) - (ehAvaliacao(a) ? 1 : 0)),
+      ...rotinasAgenda.filter((r) => agendada(r, d)),
+    ];
     const cls = [d.slice(0, 7) !== S.mes && 'fora', d === h && 'hoje', d === S.diaSel && 'sel'].filter(Boolean).join(' ');
-    celulas += `<button class="dia ${cls}" data-acao="dia" data-dia="${d}"><span class="num">${Number(d.slice(8))}</span>${its.slice(0, 3).map((t) => `<span class="ev t-${t.categoria || t.tipo}${t.status === 'feita' ? ' ok' : ''}">${esc(t.titulo)}</span>`).join('')}${its.length > 3 ? `<span class="mais-ev">+${its.length - 3}</span>` : ''}</button>`;
+    celulas += `<button class="dia ${cls}" data-acao="dia" data-dia="${d}"><span class="num">${Number(d.slice(8))}</span>${its.slice(0, 3).map((t) => `<span class="ev t-${t.categoria || t.tipo}${t.status === 'feita' || (t.tipo === 'rotina' && registro(t.id, d)) ? ' ok' : ''}">${esc(t.titulo)}</span>`).join('')}${its.length > 3 ? `<span class="mais-ev">+${its.length - 3}</span>` : ''}</button>`;
   }
   const doDia = comData.filter((t) => t.prazo === S.diaSel).sort((a, b) => (ehAvaliacao(b) ? 1 : 0) - (ehAvaliacao(a) ? 1 : 0));
-  const rotDia = S.tarefas.filter((t) => t.tipo === 'rotina' && agendada(t, S.diaSel) && S.diaSel <= h);
+  const rotDia = S.tarefas.filter((t) => t.tipo === 'rotina' && agendada(t, S.diaSel));
   return `<div class="agenda-cab"><button data-acao="mes" data-delta="-1" aria-label="Mês anterior">‹</button><h1>${MESES[m - 1]} ${y}</h1><button data-acao="mes" data-delta="1" aria-label="Próximo mês">›</button><button class="link" data-acao="mes" data-delta="0">hoje</button></div>
     <div class="cal"><div class="cal-sem">${DIAS.map((d) => `<span>${d}</span>`).join('')}</div><div class="cal-grade">${celulas}</div></div>
-    <div class="legenda"><span class="ev t-prova">Prova</span><span class="ev t-trabalho">Trabalho</span><span class="ev t-licao">Lição</span><span class="ev t-estudo">Estudo</span><span class="ev t-avulsa">Avulsa</span></div>
+    <div class="legenda"><span class="ev t-prova">Prova</span><span class="ev t-trabalho">Trabalho</span><span class="ev t-licao">Lição</span><span class="ev t-estudo">Estudo</span><span class="ev t-avulsa">Avulsa</span><span class="ev t-rotina">Rotina</span></div>
     <section class="sec"><h2>${DIAS_LONGOS[dow(S.diaSel)]}, ${fmtData(S.diaSel).slice(4)} <button class="link" data-acao="nova" data-tipo="escola" data-prazo="${S.diaSel}">+ prova ou tarefa da escola</button></h2>
       ${doDia.length ? `<div class="cards">${doDia.map((t) => cartao(t)).join('')}</div>` : '<p class="vazio">Nada marcado neste dia.</p>'}
-      ${rotDia.length ? `<h3 class="sub">Rotinas</h3><ul class="rotinas">${rotDia.map((r) => itemRotina(r, S.diaSel)).join('')}</ul>` : ''}
+      ${rotDia.length ? `<h3 class="sub">Rotinas</h3><ul class="rotinas">${rotDia.map((r) => (S.diaSel <= h ? itemRotina(r, S.diaSel) : `<li class="rot"><span class="check futuro" aria-hidden="true"></span><span class="rot-tit" data-acao="abrir" data-id="${r.id}">${esc(r.titulo)}</span></li>`)).join('')}</ul>` : ''}
     </section>`;
 }
 
@@ -395,22 +402,30 @@ function grafico(pontos) {
 
 function telaNotas() {
   const aval = S.tarefas.filter((t) => ehAvaliacao(t) && t.nota != null).sort(porPrazo);
+  const conc = S.tarefas.filter((t) => t.categoria === 'avaliacao' && t.conceito).sort(porPrazo);
   const grupos = [...S.materias, { id: null, nome: 'Sem matéria', cor: '#94a3b8' }]
-    .map((m) => ({ m, ps: aval.filter((t) => (t.materia_id || null) === m.id) }))
-    .filter((g) => g.ps.length);
+    .map((m) => ({ m, ps: aval.filter((t) => (t.materia_id || null) === m.id), cs: conc.filter((t) => (t.materia_id || null) === m.id) }))
+    .filter((g) => g.ps.length || g.cs.length);
   const geral = aval.length ? aval.reduce((s, t) => s + Number(t.nota), 0) / aval.length : null;
-  const cards = grupos.map(({ m, ps }) => {
-    const media = ps.reduce((s, t) => s + Number(t.nota), 0) / ps.length;
+  const cards = grupos.map(({ m, ps, cs }) => {
+    const media = ps.length ? ps.reduce((s, t) => s + Number(t.nota), 0) / ps.length : null;
     const ult = ps[ps.length - 1], ant = ps[ps.length - 2];
+    const ultC = cs[cs.length - 1];
     const tend = ant ? (ult.nota > ant.nota ? '<span class="sobe">▲</span>' : ult.nota < ant.nota ? '<span class="desce">▼</span>' : '') : '';
+    const topo = media != null
+      ? `<div class="media"><b>${fmtNota(media)}</b><small>média</small></div>`
+      : `<div class="media"><b class="conc c-${ultC.conceito}">${esc(ultC.conceito)}</b><small>${CONCEITOS[ultC.conceito] || ''}</small></div>`;
+    const linhas = [...ps, ...cs].sort(porPrazo).reverse().map((t) => t.categoria === 'avaliacao'
+      ? `<li data-acao="abrir" data-id="${t.id}"><span>${fmtData(t.prazo)}</span><span class="nt">${esc(t.titulo)}</span><b class="conc c-${t.conceito}" title="${CONCEITOS[t.conceito] || ''}">${esc(t.conceito)}</b></li>`
+      : `<li data-acao="abrir" data-id="${t.id}"><span>${fmtData(t.prazo)}</span><span class="nt">${esc(t.titulo)}</span><b class="${t.nota < 10 ? 'baixa' : ''}">${fmtNota(t.nota)}</b></li>`).join('');
     return `<article class="nota-card" style="--c:${esc(m.cor)}">
-      <header><h3>${esc(m.nome)}</h3><div class="media"><b>${fmtNota(media)}</b><small>média</small></div></header>
+      <header><h3>${esc(m.nome)}</h3>${topo}</header>
       ${grafico(ps)}
-      <ul>${[...ps].reverse().map((t) => `<li data-acao="abrir" data-id="${t.id}"><span>${fmtData(t.prazo)}</span><span class="nt">${esc(t.titulo)}</span><b class="${t.nota < 10 ? 'baixa' : ''}">${fmtNota(t.nota)}</b></li>`).join('')}</ul>
-      <footer>Última: <b>${fmtNota(ult.nota)}</b> ${tend}</footer>
+      <ul>${linhas}</ul>
+      <footer>${ult ? `Última nota: <b>${fmtNota(ult.nota)}</b> ${tend}` : ''}${ult && ultC ? ' · ' : ''}${ultC ? `Avaliação: <b>${CONCEITOS[ultC.conceito] || ultC.conceito}</b>` : ''}</footer>
     </article>`;
   }).join('');
-  return `<div class="ola"><h1>Notas</h1><p>${aval.length ? `${aval.length} avaliações · média geral <b>${fmtNota(geral)}</b> (0 a 20)` : 'Ainda não há notas registradas. Depois de cada prova, abra ela e preencha a nota.'}</p></div>
+  return `<div class="ola"><h1>Notas</h1><p>${aval.length ? `${aval.length} testes com nota · média geral <b>${fmtNota(geral)}</b> (0 a 20)` : conc.length ? 'Ainda sem notas de testes (0 a 20). Abaixo, as avaliações por conceito.' : 'Ainda não há notas registradas. Depois de cada prova, abra ela e preencha a nota.'}${conc.length ? '<br><small>Conceitos: F Fraco · I Insuficiente · S Suficiente · B Bom · MB Muito Bom</small>' : ''}</p></div>
     <div class="notas-grade">${cards}</div>`;
 }
 
@@ -471,8 +486,10 @@ function abrirTarefa(id, tipoNovo, extra = {}) {
     ${tipo === 'escola' ? `<div class="linha">
       <label class="so-estudo">Duração (min)<input type="number" name="duracao_min" min="5" step="5" value="${t.duracao_min || ''}"></label>
       <label class="so-nota">Nota (0 a 20)<input name="nota" inputmode="decimal" value="${t.nota ?? ''}" placeholder="—"></label>
+      <label class="so-conceito">Conceito<select name="conceito"><option value="">—</option>${opcoes(CONCEITOS, t.conceito)}</select></label>
     </div>` : ''}
     ${tipo === 'rotina' ? `<fieldset class="dias"><legend>Dias da semana</legend>${DIAS.map((d, i) => `<label class="dia-chk"><input type="checkbox" name="dias" value="${i}" ${(t.dias_semana || []).includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</fieldset>
+      <div class="linha"><label>Começa em<input type="date" name="inicio" value="${diaLocal(t.criado_em) || hoje()}"></label><label>Termina em (opcional)<input type="date" name="ate" value="${t.ate || ''}"></label></div>
       ${novo ? '' : `<label class="chk"><input type="checkbox" name="ativa" ${t.ativa ? 'checked' : ''}> Rotina ativa (desmarque para pausar, ex.: férias)</label>`}` : ''}
     <label>Detalhes<textarea name="descricao" rows="3" placeholder="Conteúdo, observações, lista…">${esc(t.descricao || '')}</textarea></label>
     <label class="chk"><input type="checkbox" name="precisa_confirmacao" ${t.precisa_confirmacao ? 'checked' : ''} ${confBloq ? 'disabled' : ''}> Precisa de confirmação do responsável ${confBloq ? '<small>(só o responsável muda)</small>' : ''}</label>
@@ -537,6 +554,9 @@ async function salvarTarefa(f) {
     row.dias_semana = [...f.querySelectorAll('input[name=dias]:checked')].map((x) => Number(x.value));
     if (!row.dias_semana.length) return toast('Escolha pelo menos um dia da semana');
     if (f.ativa) row.ativa = f.ativa.checked;
+    row.ate = f.ate.value || null;
+    // A rotina só começa a aparecer a partir desta data (guardada como data de criação).
+    if (f.inicio.value && f.inicio.value !== diaLocal(orig?.criado_em)) row.criado_em = `${f.inicio.value}T12:00:00Z`;
   } else {
     row.prazo = f.prazo.value || null;
     if (f.status) row.status = f.status.value;
@@ -546,6 +566,7 @@ async function salvarTarefa(f) {
     row.materia_id = f.materia_id.value || null;
     row.duracao_min = row.categoria === 'estudo' ? Number(f.duracao_min.value) || null : null;
     row.nota = ['prova', 'trabalho'].includes(row.categoria) ? numNota(f.nota.value) : null;
+    row.conceito = row.categoria === 'avaliacao' ? f.conceito.value || null : null;
     if (row.categoria === 'prova' && row.nota != null && orig?.nota == null && ['a_fazer', 'fazendo'].includes(row.status || 'a_fazer')) row.status = 'feita';
   }
   const salvo = id ? await api.atualizar('tarefas', id, row) : await api.inserir('tarefas', row);

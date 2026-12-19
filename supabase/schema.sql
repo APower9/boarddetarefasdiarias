@@ -106,6 +106,13 @@ create table if not exists public.comentarios (
 );
 create index if not exists comentarios_tarefa on public.comentarios (tarefa_id);
 
+-- Avaliação por conceito (F/I/S/B/MB) e data final de rotina
+alter table public.tarefas add column if not exists conceito text check (conceito in ('F', 'I', 'S', 'B', 'MB'));
+alter table public.tarefas add column if not exists ate date;
+alter table public.tarefas drop constraint if exists tarefas_categoria_check;
+alter table public.tarefas add constraint tarefas_categoria_check
+  check (categoria in ('prova', 'trabalho', 'licao', 'estudo', 'avaliacao'));
+
 -- ---------- Regras de confirmação ----------
 -- Tarefa com "precisa de confirmação": quando o filho marca como feita, vai para "aguardando".
 -- Só o responsável leva de "aguardando" para "feita" e só ele liga/desliga a confirmação.

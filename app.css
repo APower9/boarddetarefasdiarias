@@ -234,6 +234,10 @@ main[data-aba="quadro"] .legenda-tipos { margin-top: 0; }
 .nota-card .baixa { color: var(--red); }
 .nota-card footer { font-size: 13px; color: var(--txt2); }
 .sobe { color: var(--green); } .desce { color: var(--red); }
+.conc { font-weight: 700; }
+.conc.c-F, .conc.c-I { color: var(--red); } .conc.c-S { color: var(--amber); } .conc.c-B, .conc.c-MB { color: var(--green); }
+.check.futuro { border-style: dashed; opacity: .5; cursor: default; }
+.ev.t-rotina { background: color-mix(in srgb, var(--k-rotina) 16%, transparent); color: var(--k-rotina); }
 
 /* ---------- mais ---------- */
 .conta { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px; margin-bottom: 10px; }
@@ -273,6 +277,8 @@ dialog::backdrop { background: rgba(15, 18, 32, .45); }
 .modal-rod { display: flex; gap: 8px; align-items: center; margin-top: 4px; }
 .flex { flex: 1; }
 .form:not([data-cat=estudo]) .so-estudo { display: none; }
+.form:not([data-cat=avaliacao]) .so-conceito { display: none; }
+.form[data-cat=avaliacao] .so-estudo { display: none; }
 .form:not([data-cat=prova]):not([data-cat=trabalho]) .so-nota,
 .form:not([data-cat=prova]):not([data-cat=trabalho]) .so-aval { display: none; }
 fieldset { border: 1px solid var(--borda); border-radius: 12px; padding: 10px 12px; margin: 0; }
