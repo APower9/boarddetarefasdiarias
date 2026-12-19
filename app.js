@@ -756,6 +756,25 @@ function telaLogin(erro) {
   </div>`;
 }
 
+/* ================= tema claro/escuro ================= */
+const escuroNoAparelho = matchMedia('(prefers-color-scheme: dark)');
+function aplicarTema() {
+  const escolhido = localStorage.getItem('painel-tema');
+  const efetivo = escolhido || (escuroNoAparelho.matches ? 'escuro' : 'claro');
+  const raiz = document.documentElement;
+  if (escolhido) raiz.dataset.tema = escolhido; else delete raiz.dataset.tema;
+  raiz.dataset.temaEfetivo = efetivo;
+  $('meta[name=theme-color]').content = efetivo === 'escuro' ? '#0f1220' : '#4f46e5';
+  $('#tema').title = efetivo === 'escuro' ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
+}
+$('#tema').addEventListener('click', () => {
+  const atual = document.documentElement.dataset.temaEfetivo;
+  localStorage.setItem('painel-tema', atual === 'escuro' ? 'claro' : 'escuro');
+  aplicarTema();
+});
+escuroNoAparelho.addEventListener('change', aplicarTema);
+aplicarTema();
+
 /* ================= início ================= */
 async function iniciar() {
   document.title = NOME_APP;

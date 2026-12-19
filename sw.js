@@ -1,6 +1,6 @@
 // Guarda os arquivos do app para abrir rápido e funcionar com internet ruim.
 // Os dados (Supabase) sempre vêm da rede.
-const CACHE = 'painel-v1';
+const CACHE = 'painel-v2';
 const ARQUIVOS = ['./', './index.html', './app.css', './app.js', './config.js', './manifest.webmanifest', './icones/icone.svg', './icones/icone-192.png'];
 
 self.addEventListener('install', (e) => {
