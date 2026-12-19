@@ -256,7 +256,7 @@ function cartao(t, { check = false } = {}) {
   const rotulo = t.tipo === 'escola' ? CATEG[t.categoria] || 'Escola' : 'Avulsa';
   const nc = nComent(t.id);
   const podeMarcar = check && !['feita', 'aguardando'].includes(t.status) && !(t.categoria === 'prova');
-  return `<article class="card sit-${sit}" data-acao="abrir" data-id="${t.id}" draggable="true">
+  return `<article class="card tipo-${t.tipo} sit-${t.categoria === 'prova' && sit === 'atrasada' ? 'passou' : sit}" data-acao="abrir" data-id="${t.id}" draggable="true">
     ${podeMarcar ? `<button class="check" data-acao="concluir" data-id="${t.id}" aria-label="Marcar como feita"></button>` : ''}
     <div class="card-corpo">
       <div class="card-top"><span class="tag t-${t.categoria || t.tipo}">${rotulo}</span>${chipMateria(materia(t.materia_id))}${t.precisa_confirmacao ? '<span class="tag t-conf" title="Precisa de confirmação">confirmação</span>' : ''}</div>
@@ -305,6 +305,7 @@ function telaHoje() {
   const nada = !atrasadas.length && !paraHoje.length && !estudo.length;
   return `
     <div class="ola"><h1>${saud}, ${esc(S.eu.nome)}</h1><p>${DIAS_LONGOS[dow(h)]}, ${Number(h.slice(8))} de ${MESES[Number(h.slice(5, 7)) - 1]}</p></div>
+    <div class="legenda-tipos"><span style="--k:var(--k-rotina)">Rotina</span><span style="--k:var(--k-escola)">Escola</span><span style="--k:var(--k-avulsa)">Avulsa</span></div>
     ${blocoAguardando()}
     ${secao('Rotinas de hoje', rotHTML, rotinas.length ? `<span class="cont">${feitasRot}/${rotinas.length}</span>` : '')}
     ${secao('Estudo de hoje', lista(estudo))}
@@ -348,6 +349,7 @@ function telaQuadro() {
     return `<div class="col" data-status="${st}"><h3>${rot} <span class="cont">${st === 'feita' && !S.verFeitas ? '' : lista.length}</span></h3><div class="col-cards">${lista.map((t) => cartao(t)).join('') || (st === 'feita' ? '' : '<p class="vazio">—</p>')}</div>${rodape}</div>`;
   }).join('');
   return `<div class="filtros">${filtros.map(([k, r]) => `<button class="${S.filtro === k ? 'ativo' : ''}" data-acao="filtro" data-valor="${k}">${r}</button>`).join('')}</div>
+    <div class="legenda-tipos"><span style="--k:var(--k-escola)">Escola</span><span style="--k:var(--k-avulsa)">Avulsa</span></div>
     <div class="quadro">${cols}</div>
     <p class="dica">Arraste um cartão para mudar o status (no computador), ou toque nele para editar.</p>`;
 }
