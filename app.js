@@ -758,16 +758,27 @@ function telaLogin(erro) {
 
 /* ================= tema claro/escuro ================= */
 const escuroNoAparelho = matchMedia('(prefers-color-scheme: dark)');
+function botaoTema() {
+  // Se a página veio de uma versão antiga (sem o botão), cria o botão aqui.
+  let b = $('#tema');
+  if (!b) {
+    b = document.createElement('button');
+    b.className = 'tema'; b.id = 'tema'; b.setAttribute('aria-label', 'Alternar tema claro/escuro');
+    b.innerHTML = '<svg class="sol" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg><svg class="lua" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/></svg>';
+    $('.topo')?.appendChild(b);
+  }
+  return b;
+}
 function aplicarTema() {
   const escolhido = localStorage.getItem('painel-tema');
   const efetivo = escolhido || (escuroNoAparelho.matches ? 'escuro' : 'claro');
   const raiz = document.documentElement;
   if (escolhido) raiz.dataset.tema = escolhido; else delete raiz.dataset.tema;
   raiz.dataset.temaEfetivo = efetivo;
-  $('meta[name=theme-color]').content = efetivo === 'escuro' ? '#0f1220' : '#4f46e5';
-  $('#tema').title = efetivo === 'escuro' ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
+  const meta = $('meta[name=theme-color]'); if (meta) meta.content = efetivo === 'escuro' ? '#0f1220' : '#4f46e5';
+  botaoTema().title = efetivo === 'escuro' ? 'Mudar para o tema claro' : 'Mudar para o tema escuro';
 }
-$('#tema').addEventListener('click', () => {
+botaoTema().addEventListener('click', () => {
   const atual = document.documentElement.dataset.temaEfetivo;
   localStorage.setItem('painel-tema', atual === 'escuro' ? 'claro' : 'escuro');
   aplicarTema();
@@ -779,7 +790,12 @@ aplicarTema();
 async function iniciar() {
   document.title = NOME_APP;
   $('#nome-app').textContent = NOME_APP;
-  if ('serviceWorker' in navigator && location.protocol !== 'file:') navigator.serviceWorker.register('sw.js').catch(() => {});
+  if ('serviceWorker' in navigator && location.protocol !== 'file:') {
+    const tinhaControle = !!navigator.serviceWorker.controller;
+    navigator.serviceWorker.register('sw.js', { updateViaCache: 'none' }).then((r) => r.update()).catch(() => {});
+    // Quando uma versão nova do app é instalada, recarrega uma vez para usá-la.
+    navigator.serviceWorker.addEventListener('controllerchange', () => { if (tinhaControle && !$('#modal').open) location.reload(); });
+  }
   window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); instalar = e; if (S.aba === 'mais' && S.eu) render(); });
 
   api = await criarApi();
