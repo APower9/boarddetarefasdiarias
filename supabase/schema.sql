@@ -187,6 +187,14 @@ begin
   end loop;
 end $$;
 
+-- Permissões de tabela para quem está logado (projetos novos do Supabase não dão sozinhos).
+-- As políticas acima continuam valendo: só os dois perfis enxergam e mudam os dados.
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.materias, public.tarefas, public.registros_rotina, public.comentarios to authenticated;
+grant select, update on public.perfis to authenticated;
+grant select on public.permitidos to authenticated;
+grant execute on function public.eh_membro(), public.eh_responsavel() to authenticated;
+
 -- ---------- Tempo real: o que um muda aparece na hora para o outro ----------
 do $$
 declare t text;
