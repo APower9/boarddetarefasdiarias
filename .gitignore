@@ -1,0 +1,10 @@
+# Código antigo do board do trabalho, guardado só como referência local (não vai para o GitHub)
+_referencia/
+
+# Segredos e arquivos de controle das próximas fases (Telegram, atas)
+tools/telegram.config.json
+tools/*.log
+tools/*.jsonl
+atas/
+comunicados/
+.env

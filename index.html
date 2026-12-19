@@ -1,0 +1,34 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Painel do dia</title>
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icones/icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/icone-180.png">
+  <link rel="stylesheet" href="app.css">
+</head>
+<body>
+  <header class="topo">
+    <div class="marca"><img src="icones/icone.svg" alt=""><span id="nome-app">Painel do dia</span></div>
+    <nav class="abas" id="abas-topo"></nav>
+    <div id="quem" class="quem"></div>
+  </header>
+
+  <main id="main"><p class="carregando">Carregando…</p></main>
+
+  <button class="fab" id="fab" data-acao="novo-menu" aria-label="Nova tarefa" hidden>
+    <svg viewBox="0 0 24 24" width="28" height="28"><path d="M12 5v14M5 12h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/></svg>
+  </button>
+  <nav class="abas-baixo" id="abas-baixo" hidden></nav>
+
+  <dialog id="modal"><div id="modal-corpo"></div></dialog>
+  <div id="toast" role="status"></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
