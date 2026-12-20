@@ -138,6 +138,7 @@ async function criarApi() {
     async inserir(tab, row) { return ok(await sb.from(tab).insert(row).select().single()); },
     async atualizar(tab, id, patch) { return ok(await sb.from(tab).update(patch).eq('id', id).select().single()); },
     async apagar(tab, id) { ok(await sb.from(tab).delete().eq('id', id)); },
+    async codigoTelegram(codigo) { ok(await sb.from('telegram_codigos').upsert({ perfil_id: S.eu.id, codigo, criado_em: agora() })); },
     ouvir(cb) { sb.channel('painel').on('postgres_changes', { event: '*', schema: 'public' }, cb).subscribe(); },
     ouvirAuth(cb) { sb.auth.onAuthStateChange((ev, s) => cb(ev, s)); },
   };
@@ -268,6 +269,7 @@ function criarApiLocal() {
       if (tab === 'materias') db.tarefas.forEach((t) => { if (t.materia_id === id) t.materia_id = null; });
       salvar();
     },
+    async codigoTelegram() {},
     ouvir() {}, ouvirAuth() {},
   };
 }
@@ -644,6 +646,12 @@ function telaMais() {
       <button data-acao="sair">${api.demo ? 'Apagar dados de exemplo' : 'Sair'}</button></div>
       ${instalar ? '<button class="prim largo" data-acao="instalar">Instalar o app neste aparelho</button>' : '<p class="dica">Para instalar no celular: no Chrome (Android), menu ⋮ → <i>Adicionar à tela inicial</i>. No iPhone, Safari → Compartilhar → <i>Adicionar à Tela de Início</i>.</p>'}
     </section>
+    <section class="sec"><h2>Telegram</h2>
+      <div class="conta"><div><b>${S.eu.telegram_id ? '✅ Seu Telegram está ligado' : 'Seu Telegram ainda não está ligado'}</b>
+        <small>${S.perfis.map((p) => `${esc(p.nome)}: ${p.telegram_id ? 'ligado' : 'não ligado'}`).join(' · ')}${S.config?.telegram?.chat_id ? ' · grupo configurado' : ' · grupo ainda não configurado'}</small></div>
+        <button data-acao="codigo-telegram">${S.eu.telegram_id ? 'Ligar de novo' : 'Gerar código'}</button></div>
+      ${S.codigoTg ? `<p class="codigo-tg">No grupo da família, mande:<br><code>/vincular ${S.codigoTg}</code><br><small>Vale por 1 hora.${ehResp() ? ' O seu código também define qual grupo recebe os avisos.' : ''}</small></p>` : ''}
+    </section>
     <section class="sec"><h2>Rotinas <button class="link" data-acao="nova" data-tipo="rotina">+ nova rotina</button></h2>
       ${rotinas.length ? `<ul class="lista-cfg">${rotinas.map((r) => `<li data-acao="abrir" data-id="${r.id}" class="${r.ativa ? '' : 'inativa'}"><span>${esc(r.titulo)}</span><small>${diasTexto(r.dias_semana)}${r.precisa_confirmacao ? ' · com confirmação' : ''}${r.ativa ? '' : ' · pausada'}</small>${sequencia(r) ? `<span class="seq">🔥 ${sequencia(r)}</span>` : ''}</li>`).join('')}</ul>` : '<p class="vazio">Nenhuma rotina ainda.</p>'}
     </section>
@@ -866,6 +874,12 @@ const acoes = {
     await recarregar();
   }),
   'editar-recompensa': (el) => abrirRecompensa(el.dataset.id),
+  'codigo-telegram': async () => {
+    const letras = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+    const codigo = [...crypto.getRandomValues(new Uint8Array(6))].map((b) => letras[b % letras.length]).join('');
+    await api.codigoTelegram(codigo);
+    S.codigoTg = codigo; render();
+  },
   'apagar-recompensa': (el) => confirmarDuplo(el, async () => {
     await api.apagar('recompensas', el.dataset.id);
     $('#modal').close(); toast('Recompensa apagada'); await recarregar();

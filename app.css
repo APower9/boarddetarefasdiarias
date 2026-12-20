@@ -347,3 +347,6 @@ details.valores { background: var(--sup); border: 1px solid var(--borda); border
 details.valores summary { cursor: pointer; font-weight: 600; }
 .grade-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
 .campo-pts input { max-width: 140px; }
+.codigo-tg { background: var(--pri-suave); border: 1px dashed var(--pri); border-radius: var(--raio); padding: 12px 14px; text-align: center; margin: 0 0 10px; }
+.codigo-tg code { display: inline-block; font-size: 22px; font-weight: 700; letter-spacing: 1px; margin: 6px 0; user-select: all; }
+.codigo-tg small { color: var(--txt2); }
