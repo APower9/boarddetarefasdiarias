@@ -73,7 +73,7 @@ code { background: var(--sup2); padding: 1px 5px; border-radius: 5px; }
 .abas button, .abas-baixo button { border: 0; background: none; color: var(--txt2); display: flex; align-items: center; gap: 6px; }
 .abas button.ativo { background: var(--pri-suave); color: var(--pri); font-weight: 600; }
 .abas-baixo {
-  position: fixed; inset: auto 0 0 0; z-index: 6; display: grid; grid-template-columns: repeat(5, 1fr);
+  position: fixed; inset: auto 0 0 0; z-index: 6; display: grid; grid-template-columns: repeat(6, 1fr);
   height: calc(var(--nav-h) + env(safe-area-inset-bottom)); padding-bottom: env(safe-area-inset-bottom);
   background: var(--sup); border-top: 1px solid var(--borda);
 }
@@ -311,3 +311,39 @@ legend { padding: 0 4px; font-size: 13px; font-weight: 600; color: var(--txt2); 
   opacity: 0; pointer-events: none; transition: .2s; z-index: 20; max-width: calc(100vw - 32px);
 }
 #toast.vis { opacity: 1; transform: translate(-50%, 0); }
+
+/* ---------- Pontos (fase 2) ---------- */
+.pts { font-size: 12px; font-weight: 700; color: var(--amber); background: var(--amber-s); border-radius: 99px; padding: 1px 7px; white-space: nowrap; }
+.pts::after { content: " ⭐"; font-size: 10px; }
+.rot .pts { margin-left: auto; }
+.rot .pts + .seq { margin-left: 6px; }
+.saldo-chip { border: 1px solid color-mix(in srgb, var(--amber) 35%, var(--borda)); background: var(--amber-s); color: var(--amber); font-weight: 700; font-size: 13px; border-radius: 99px; padding: 3px 10px; }
+@media (max-width: 420px) { .nome-eu { display: none; } }
+.saldo-box { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 10px; margin: 0 0 16px; }
+.saldo-box > div { background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; box-shadow: var(--sombra); }
+.saldo-box > div:first-child { background: color-mix(in srgb, var(--amber) 12%, var(--sup)); border-color: color-mix(in srgb, var(--amber) 35%, var(--sup)); }
+.saldo-box b { display: block; font-size: 28px; line-height: 1.1; }
+.saldo-box small { color: var(--txt2); font-size: 12px; }
+.posi { color: var(--green); } .neg { color: var(--red); }
+.recs { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.rec { display: flex; align-items: center; gap: 12px; background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio); padding: 10px 12px; box-shadow: var(--sombra); }
+.rec.pode { border-color: color-mix(in srgb, var(--green) 45%, var(--sup)); }
+.rec.inativa { opacity: .55; }
+.rec-custo { min-width: 56px; text-align: center; font-weight: 800; font-size: 20px; color: var(--amber); line-height: 1; }
+.rec-custo small { display: block; font-size: 10px; font-weight: 500; color: var(--txt3); }
+.rec-txt { flex: 1; min-width: 0; } .rec-txt b { display: block; } .rec-txt small { display: block; color: var(--txt2); font-size: 12px; }
+.rec .falta { color: var(--txt3); font-size: 12px; white-space: nowrap; }
+.rec button.prim { padding: 6px 12px; font-size: 13px; }
+.extrato { list-style: none; margin: 0; padding: 0 12px; background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio); }
+.extrato li { display: flex; align-items: center; gap: 10px; padding: 9px 0; border-bottom: 1px solid var(--borda); font-size: 14px; }
+.extrato li:last-child { border-bottom: 0; }
+.extrato li[data-acao] { cursor: pointer; }
+.mov-dia { color: var(--txt3); font-size: 12px; width: 64px; flex: none; }
+.mov-txt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.mov-txt small { display: block; color: var(--txt3); font-size: 11px; }
+.extrato b { font-size: 15px; white-space: nowrap; }
+input.curto { flex: 0 0 96px !important; }
+details.valores { background: var(--sup); border: 1px solid var(--borda); border-radius: var(--raio); padding: 12px 14px; }
+details.valores summary { cursor: pointer; font-weight: 600; }
+.grade-campos { display: grid; grid-template-columns: repeat(auto-fill, minmax(140px, 1fr)); gap: 8px; }
+.campo-pts input { max-width: 140px; }

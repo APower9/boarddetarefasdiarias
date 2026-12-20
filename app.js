@@ -1,6 +1,6 @@
 import { CONFIG } from './config.js';
 
-const DEMO = !CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey;
+const DEMO = !CONFIG.supabaseUrl || !CONFIG.supabaseAnonKey || new URLSearchParams(location.search).has('demo');
 const NOME_APP = CONFIG.nomeApp || 'Painel do dia';
 
 /* ================= utilidades ================= */
@@ -22,6 +22,13 @@ const STATUS = { a_fazer: 'A fazer', fazendo: 'Fazendo', aguardando: 'Aguardando
 const CATEG = { prova: 'Prova', trabalho: 'Trabalho', licao: 'Lição', estudo: 'Estudo', avaliacao: 'Avaliação' };
 const CONCEITOS = { F: 'Fraco', I: 'Insuficiente', S: 'Suficiente', B: 'Bom', MB: 'Muito Bom' };
 const TIPO = { rotina: 'Rotina', escola: 'Escola', avulsa: 'Avulsa' };
+// Valores padrão dos pontos (os mesmos do banco; o responsável muda na aba Pontos)
+const PADRAO_PONTOS = {
+  rotina: 5, avulsa: 10, estudo: 10, licao: 5, trabalho: 15, prova: 0, avaliacao: 0,
+  seq_dias: 7, seq_bonus: 20, nota: [[17, 50], [14, 25], [10, 10]], conceito: { S: 10, B: 25, MB: 50 },
+};
+const ORIGEM = { tarefa: 'Tarefa', rotina: 'Rotina', sequencia: 'Sequência', nota: 'Nota', troca: 'Troca', manual: 'Bônus' };
+const TROCA = { pedida: 'Pedida', aprovada: 'Aprovada', recusada: 'Recusada', cancelada: 'Cancelada' };
 const SIT = {
   atrasada: ['Atrasada', 'red'], hoje: ['Hoje', 'amber'], amanha: ['Amanhã', 'blue'], semana: ['Esta semana', 'blue'],
   depois: ['Depois', 'gray'], semdata: ['Sem data', 'gray'], aguardando: ['Aguardando', 'purple'], feita: ['Feita', 'green'],
@@ -47,6 +54,7 @@ const fmtNota = (n) => (n == null ? '—' : Number(n).toLocaleString('pt-BR', { 
 /* ================= estado ================= */
 const S = {
   eu: null, perfis: [], materias: [], tarefas: [], registros: [], comentarios: [],
+  config: null, movs: [], recompensas: [], trocas: [],
   aba: localStorage.getItem('painel-aba') || 'hoje', filtro: 'tudo', verFeitas: false,
   mes: hoje().slice(0, 7), diaSel: hoje(),
 };
@@ -57,6 +65,27 @@ const ehResp = () => S.eu?.papel === 'responsavel';
 const nome = (id) => S.perfis.find((p) => p.id === id)?.nome || '—';
 const materia = (id) => S.materias.find((m) => m.id === id);
 const tarefa = (id) => S.tarefas.find((t) => t.id === id);
+
+/* ================= pontos ================= */
+const cfgPontos = (c = S.config) => ({ ...PADRAO_PONTOS, ...(c?.pontos || {}) });
+function valorTarefa(t, c) {
+  if (t.pontos != null) return Number(t.pontos);
+  const k = t.tipo === 'escola' ? t.categoria || 'licao' : t.tipo;
+  return Number(cfgPontos(c)[k]) || 0;
+}
+function bonusNota(t, c) {
+  const cfg = cfgPontos(c);
+  if (t.categoria === 'avaliacao' && t.conceito) return Number(cfg.conceito?.[t.conceito]) || 0;
+  if (['prova', 'trabalho'].includes(t.categoria) && t.nota != null) {
+    for (const [min, v] of cfg.nota || []) if (Number(t.nota) >= min) return Number(v);
+  }
+  return 0;
+}
+const somaMovs = (movs) => movs.reduce((s, m) => s + Number(m.valor), 0);
+const saldo = () => somaMovs(S.movs);
+const reservado = () => S.trocas.filter((x) => x.status === 'pedida').reduce((s, x) => s + x.custo, 0);
+const fmtPts = (n) => `${n > 0 ? '+' : ''}${n}`;
+const ESTRELA = '⭐';
 
 /* ================= regras (as mesmas do banco, usadas no modo demonstração) ================= */
 function regraTarefa(n, v, eu) {
@@ -93,14 +122,18 @@ async function criarApi() {
     async meuPerfil(sessao) { return ok(await sb.from('perfis').select('*').eq('id', sessao.user.id).maybeSingle()); },
     async carregar() {
       const desde = addDias(hoje(), -400);
-      const [perfis, materias, tarefas, registros, comentarios] = await Promise.all([
+      const [perfis, materias, tarefas, registros, comentarios, config, movs, recompensas, trocas] = await Promise.all([
         sb.from('perfis').select('*'),
         sb.from('materias').select('*').order('nome'),
         sb.from('tarefas').select('*').order('criado_em'),
         sb.from('registros_rotina').select('*').gte('dia', desde),
         sb.from('comentarios').select('*').order('criado_em'),
+        sb.from('config').select('*').eq('id', 1).maybeSingle(),
+        sb.from('pontos_mov').select('*').order('criado_em', { ascending: false }),
+        sb.from('recompensas').select('*').order('custo'),
+        sb.from('trocas').select('*').order('pedido_em', { ascending: false }),
       ]).then((rs) => rs.map(ok));
-      return { perfis, materias, tarefas, registros, comentarios };
+      return { perfis, materias, tarefas, registros, comentarios, config, movs, recompensas, trocas };
     },
     async inserir(tab, row) { return ok(await sb.from(tab).insert(row).select().single()); },
     async atualizar(tab, id, patch) { return ok(await sb.from(tab).update(patch).eq('id', id).select().single()); },
@@ -113,19 +146,82 @@ async function criarApi() {
 function criarApiLocal() {
   const KEY = 'painel-demo-v1';
   let db = JSON.parse(localStorage.getItem(KEY) || 'null') || dadosDemo();
+  // demonstrações salvas antes da fase 2
+  db.config ||= { id: 1, pontos: structuredClone(PADRAO_PONTOS), telegram: {} };
+  db.movs ||= []; db.recompensas ||= recompensasExemplo(); db.trocas ||= [];
   const salvar = () => localStorage.setItem(KEY, JSON.stringify(db));
   salvar();
-  const lista = { perfis: 'perfis', materias: 'materias', tarefas: 'tarefas', registros_rotina: 'registros', comentarios: 'comentarios' };
+  const lista = { perfis: 'perfis', materias: 'materias', tarefas: 'tarefas', registros_rotina: 'registros', comentarios: 'comentarios', pontos_mov: 'movs', recompensas: 'recompensas', trocas: 'trocas' };
   const eu = () => db.perfis.find((p) => p.id === db.eu);
+  const resp = () => eu().papel === 'responsavel';
   const padrao = {
     tarefas: () => ({ status: 'a_fazer', ativa: true, precisa_confirmacao: false, criado_por: db.eu, criado_em: agora() }),
     registros_rotina: () => ({ status: 'feita', marcado_por: db.eu, marcado_em: agora() }),
     comentarios: () => ({ autor: db.eu, criado_em: agora() }),
+    pontos_mov: () => ({ dia: hoje(), criado_por: db.eu, criado_em: agora(), ref: null }),
+    recompensas: () => ({ ativa: true, criado_em: agora() }),
+    trocas: () => ({ status: 'pedida', pedido_por: db.eu, pedido_em: agora() }),
   };
-  const aplicar = (tab, n, v) => {
-    if (tab === 'tarefas') return regraTarefa(n, v, eu());
-    if (tab === 'registros_rotina') return regraRegistro(n, v, db.tarefas.find((t) => t.id === n.tarefa_id), eu());
+  // As mesmas regras dos gatilhos do banco (fase2-pontos.sql)
+  const lancar = (m) => { if (m.ref && db.movs.some((x) => x.ref === m.ref)) return; db.movs.unshift({ id: uid(), dia: hoje(), criado_em: agora(), ...m }); };
+  const tirar = (ref) => { db.movs = db.movs.filter((x) => x.ref !== ref); };
+  const seq = (t, dia) => {
+    let n = 0; let d = dia;
+    for (let i = 0; i < 400 && d >= diaLocal(t.criado_em); i++, d = addDias(d, -1)) {
+      if (t.ate && d > t.ate) continue;
+      if (t.dias_semana?.length && !t.dias_semana.includes(dow(d))) continue;
+      if (db.registros.some((r) => r.tarefa_id === t.id && r.dia === d && r.status === 'feita')) n++; else break;
+    }
     return n;
+  };
+  const antes = (tab, n, v) => {
+    if (tab === 'tarefas') {
+      if (!resp()) n.pontos = v ? v.pontos ?? null : null;
+      return regraTarefa(n, v, eu());
+    }
+    if (tab === 'registros_rotina') return regraRegistro(n, v, db.tarefas.find((t) => t.id === n.tarefa_id), eu());
+    if (tab === 'pontos_mov' && !(resp() && n.origem === 'manual' && n.valor > 0)) throw new Error('Só o responsável dá bônus');
+    if (tab === 'recompensas' && !resp()) throw new Error('Só o responsável muda as recompensas');
+    if (tab === 'trocas') {
+      if (!v) {
+        const r = db.recompensas.find((x) => x.id === n.recompensa_id && x.ativa);
+        if (!r) throw new Error('Recompensa não encontrada');
+        Object.assign(n, { titulo: r.titulo, custo: r.custo, status: 'pedida', pedido_por: db.eu });
+        const res = db.trocas.filter((x) => x.status === 'pedida').reduce((s, x) => s + x.custo, 0);
+        if (somaMovs(db.movs) - res < n.custo) throw new Error('Pontos insuficientes para esta troca');
+      } else if (n.status !== v.status) {
+        if (!resp() && !(v.status === 'pedida' && n.status === 'cancelada')) throw new Error('Só o responsável aprova ou recusa trocas');
+        if (n.status === 'aprovada' && somaMovs(db.movs) < n.custo) throw new Error('Saldo insuficiente para aprovar');
+        n.decidido_por = db.eu; n.decidido_em = agora();
+      }
+    }
+    return n;
+  };
+  const depois = (tab, n, v) => {
+    const c = db.config;
+    if (tab === 'tarefas') {
+      if (n.status === 'feita' && v?.status !== 'feita') {
+        const val = valorTarefa(n, c);
+        if (val > 0) lancar({ valor: val, origem: 'tarefa', ref: `tarefa:${n.id}`, tarefa_id: n.id, descricao: n.titulo, criado_por: n.aprovada_por || n.concluida_por });
+      } else if (v?.status === 'feita' && n.status !== 'feita') tirar(`tarefa:${n.id}`);
+      if (!v || n.nota !== v.nota || n.conceito !== v.conceito || n.categoria !== v.categoria) {
+        const b = bonusNota(n, c);
+        tirar(`nota:${n.id}`);
+        if (b > 0) lancar({ valor: b, origem: 'nota', ref: `nota:${n.id}`, tarefa_id: n.id, descricao: `Bônus de ${n.categoria === 'avaliacao' ? 'avaliação ' + n.conceito : 'nota ' + fmtNota(n.nota)} · ${n.titulo}` });
+      }
+    }
+    if (tab === 'registros_rotina' && n.status === 'feita' && v?.status !== 'feita') {
+      const t = db.tarefas.find((x) => x.id === n.tarefa_id);
+      const val = valorTarefa(t, c);
+      if (val > 0) lancar({ valor: val, origem: 'rotina', ref: `rotina:${n.id}`, tarefa_id: t.id, registro_id: n.id, descricao: t.titulo, dia: n.dia, criado_por: n.marcado_por });
+      const cada = Number(cfgPontos(c).seq_dias); const bonus = Number(cfgPontos(c).seq_bonus);
+      const k = seq(t, n.dia);
+      if (cada > 0 && bonus > 0 && k > 0 && k % cada === 0) lancar({ valor: bonus, origem: 'sequencia', ref: `seq:${n.id}`, tarefa_id: t.id, registro_id: n.id, descricao: `${k} dias seguidos · ${t.titulo}`, dia: n.dia });
+    }
+    if (tab === 'trocas' && v) {
+      if (n.status === 'aprovada' && v.status !== 'aprovada') lancar({ valor: -n.custo, origem: 'troca', ref: `troca:${n.id}`, troca_id: n.id, descricao: `Troca: ${n.titulo}` });
+      else if (v.status === 'aprovada' && n.status !== 'aprovada') tirar(`troca:${n.id}`);
+    }
   };
   return {
     demo: true,
@@ -135,20 +231,33 @@ function criarApiLocal() {
     async meuPerfil() { return eu(); },
     trocarPapel() { db.eu = db.perfis.find((p) => p.id !== db.eu).id; salvar(); },
     async carregar() {
-      return structuredClone({ perfis: db.perfis, materias: [...db.materias].sort((a, b) => a.nome.localeCompare(b.nome)), tarefas: db.tarefas, registros: db.registros, comentarios: db.comentarios });
+      return structuredClone({
+        perfis: db.perfis, materias: [...db.materias].sort((a, b) => a.nome.localeCompare(b.nome)), tarefas: db.tarefas, registros: db.registros, comentarios: db.comentarios,
+        config: db.config, movs: db.movs, recompensas: [...db.recompensas].sort((a, b) => a.custo - b.custo), trocas: db.trocas,
+      });
     },
     async inserir(tab, row) {
       if (tab === 'registros_rotina' && db.registros.some((r) => r.tarefa_id === row.tarefa_id && r.dia === row.dia)) throw new Error('Esse dia já foi marcado');
-      const r = aplicar(tab, { id: uid(), ...(padrao[tab]?.() || {}), ...row }, null);
-      db[lista[tab]].push(r); salvar(); return structuredClone(r);
+      const r = antes(tab, { id: uid(), ...(padrao[tab]?.() || {}), ...row }, null);
+      if (tab === 'pontos_mov' || tab === 'trocas') db[lista[tab]].unshift(r); else db[lista[tab]].push(r);
+      depois(tab, r, null); salvar(); return structuredClone(r);
     },
     async atualizar(tab, id, patch) {
+      if (tab === 'config') {
+        if (!resp()) throw new Error('Só o responsável muda os valores');
+        Object.assign(db.config, patch); salvar(); return structuredClone(db.config);
+      }
       const l = db[lista[tab]]; const i = l.findIndex((x) => x.id === id);
       if (i < 0) throw new Error('Não encontrado');
-      l[i] = aplicar(tab, { ...l[i], ...patch }, l[i]); salvar(); return structuredClone(l[i]);
+      const v = l[i];
+      l[i] = antes(tab, { ...v, ...patch }, v); depois(tab, l[i], v); salvar(); return structuredClone(l[i]);
     },
     async apagar(tab, id) {
+      if (tab === 'recompensas' && !resp()) throw new Error('Só o responsável muda as recompensas');
+      if (tab === 'pontos_mov' && !(resp() && db.movs.find((m) => m.id === id)?.origem === 'manual')) throw new Error('Só bônus manuais podem ser apagados');
       db[lista[tab]] = db[lista[tab]].filter((x) => x.id !== id);
+      if (tab === 'registros_rotina') db.movs = db.movs.filter((m) => m.registro_id !== id);
+      if (tab === 'tarefas') db.movs.forEach((m) => { if (m.tarefa_id === id) m.tarefa_id = null; });
       if (tab === 'tarefas') {
         const filhas = db.tarefas.filter((t) => t.prova_id === id).map((t) => t.id);
         const ids = new Set([id, ...filhas]);
@@ -195,7 +304,25 @@ function dadosDemo() {
     eu: pai,
     perfis: [{ id: pai, nome: 'Pai', papel: 'responsavel', email: 'pai@exemplo' }, { id: filho, nome: 'Filho', papel: 'filho', email: 'filho@exemplo' }],
     materias: mat, tarefas, registros, comentarios,
+    config: { id: 1, pontos: structuredClone(PADRAO_PONTOS), telegram: {} },
+    movs: [
+      { id: uid(), valor: 25, origem: 'nota', ref: 'demo:1', descricao: 'Bônus de nota 15 · Prova de estequiometria', dia: addDias(h, -6), criado_em: addDias(h, -6) + 'T18:00:00.000Z' },
+      { id: uid(), valor: 20, origem: 'manual', ref: null, descricao: 'Ajudou na mudança da sala', dia: addDias(h, -3), criado_por: pai, criado_em: addDias(h, -3) + 'T18:00:00.000Z' },
+      ...registros.map((r) => ({ id: uid(), valor: 5, origem: 'rotina', ref: `rotina:${r.id}`, tarefa_id: r.tarefa_id, registro_id: r.id, descricao: tarefas.find((x) => x.id === r.tarefa_id).titulo, dia: r.dia, criado_em: r.dia + 'T20:00:00.000Z' })),
+    ].sort((a, b) => b.criado_em.localeCompare(a.criado_em)),
+    recompensas: recompensasExemplo(),
+    trocas: [],
   };
+}
+
+function recompensasExemplo() {
+  const r = (titulo, custo, descricao = null) => ({ id: uid(), titulo, custo, descricao, ativa: true, criado_em: agora() });
+  return [
+    r('30 min extra de videojogo', 50),
+    r('Escolher o jantar de sábado', 80),
+    r('Saída com os amigos (com boleia)', 150),
+    r('10 € para gastar', 300),
+  ];
 }
 
 /* ================= cálculos ================= */
@@ -239,9 +366,11 @@ const ICONES = {
   quadro: '<rect x="3" y="4" width="5" height="16" rx="1.5"/><rect x="10" y="4" width="5" height="11" rx="1.5"/><rect x="17" y="4" width="4" height="7" rx="1.5"/>',
   agenda: '<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   notas: '<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+  pontos: '<path d="M12 3.5l2.6 5.3 5.8.8-4.2 4.1 1 5.8L12 16.8l-5.2 2.7 1-5.8-4.2-4.1 5.8-.8z"/>',
   mais: '<circle cx="5" cy="12" r="1.6"/><circle cx="12" cy="12" r="1.6"/><circle cx="19" cy="12" r="1.6"/>',
 };
-const ABAS = [['hoje', 'Hoje'], ['quadro', 'Quadro'], ['agenda', 'Agenda'], ['notas', 'Notas'], ['mais', 'Mais']];
+const ABAS = [['hoje', 'Hoje'], ['quadro', 'Quadro'], ['agenda', 'Agenda'], ['notas', 'Notas'], ['pontos', 'Pontos'], ['mais', 'Mais']];
+const chipPts = (v) => (v > 0 ? `<span class="pts" title="Pontos ao concluir">+${v}</span>` : '');
 const icone = (k) => `<svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONES[k]}</svg>`;
 
 const chipMateria = (m) => (m ? `<span class="chip-mat" style="--c:${esc(m.cor)}">${esc(m.nome)}</span>` : '');
@@ -263,7 +392,7 @@ function cartao(t, { check = false } = {}) {
     <div class="card-corpo">
       <div class="card-top"><span class="tag t-${t.categoria || t.tipo}">${rotulo}</span>${chipMateria(materia(t.materia_id))}${t.precisa_confirmacao ? '<span class="tag t-conf" title="Precisa de confirmação">confirmação</span>' : ''}</div>
       <div class="card-tit">${esc(t.titulo)}</div>
-      <div class="card-rod">${badgePrazo(t)}${t.duracao_min ? `<span class="mini">${t.duracao_min} min</span>` : ''}${t.nota != null ? `<span class="mini nota">nota ${fmtNota(t.nota)}</span>` : ''}${t.status === 'aguardando' ? '<span class="badge b-purple">aguardando confirmação</span>' : ''}${nc ? `<span class="mini">💬 ${nc}</span>` : ''}</div>
+      <div class="card-rod">${badgePrazo(t)}${t.status !== 'feita' ? chipPts(valorTarefa(t)) : ''}${t.duracao_min ? `<span class="mini">${t.duracao_min} min</span>` : ''}${t.nota != null ? `<span class="mini nota">nota ${fmtNota(t.nota)}</span>` : ''}${t.status === 'aguardando' ? '<span class="badge b-purple">aguardando confirmação</span>' : ''}${nc ? `<span class="mini">💬 ${nc}</span>` : ''}</div>
     </div>
   </article>`;
 }
@@ -275,6 +404,7 @@ function itemRotina(r, dia = hoje()) {
   return `<li class="rot ${est}">
     <button class="check ${est}" data-acao="rotina" data-id="${r.id}" data-dia="${dia}" aria-label="Marcar ${esc(r.titulo)}"></button>
     <span class="rot-tit" data-acao="abrir" data-id="${r.id}">${esc(r.titulo)}${r.precisa_confirmacao ? ' <span class="tag t-conf">confirmação</span>' : ''}${est === 'aguardando' ? ' <span class="badge b-purple">aguardando</span>' : ''}</span>
+    ${est ? '' : chipPts(valorTarefa(r))}
     ${seq ? `<span class="seq" title="Dias seguidos">🔥 ${seq}</span>` : ''}
   </li>`;
 }
@@ -323,12 +453,15 @@ function telaHoje() {
 function blocoAguardando() {
   const ts = S.tarefas.filter((t) => t.status === 'aguardando');
   const rs = S.registros.filter((r) => r.status === 'aguardando').sort((a, b) => a.dia.localeCompare(b.dia));
-  if (!ts.length && !rs.length) return '';
+  const trs = S.trocas.filter((x) => x.status === 'pedida');
+  if (!ts.length && !rs.length && !trs.length) return '';
   const resp = ehResp();
+  const trocasHTML = trs.map((x) => `<li><div><b data-acao="aba" data-aba="pontos">${ESTRELA} ${esc(x.titulo)}</b><small>troca de ${x.custo} pontos · pedida por ${esc(nome(x.pedido_por))} ${relativo(diaLocal(x.pedido_em))}</small></div>${resp ? `<div class="acoes"><button class="ok" data-acao="troca" data-status="aprovada" data-id="${x.id}">Aprovar</button><button data-acao="troca" data-status="recusada" data-id="${x.id}">Recusar</button></div>` : ''}</li>`).join('');
   const botoes = (tipo, id) => (resp ? `<div class="acoes"><button class="ok" data-acao="aprovar" data-tipo="${tipo}" data-id="${id}">Aprovar</button><button data-acao="devolver" data-tipo="${tipo}" data-id="${id}">Devolver</button></div>` : '');
   const itens = [
     ...rs.map((r) => { const t = tarefa(r.tarefa_id); return t ? `<li><div><b data-acao="abrir" data-id="${t.id}">${esc(t.titulo)}</b><small>${relativo(r.dia)} · marcada por ${esc(nome(r.marcado_por))}</small></div>${botoes('registro', r.id)}</li>` : ''; }),
     ...ts.map((t) => `<li><div><b data-acao="abrir" data-id="${t.id}">${esc(t.titulo)}</b><small>marcada por ${esc(nome(t.concluida_por))}${t.concluida_em ? ' · ' + relativo(diaLocal(t.concluida_em)) : ''}</small></div>${botoes('tarefa', t.id)}</li>`),
+    trocasHTML,
   ].join('');
   return `<section class="sec aguardando"><h2>${resp ? 'Aguardando você' : 'Aguardando confirmação'}</h2><ul class="lista-ag">${itens}</ul></section>`;
 }
@@ -429,6 +562,79 @@ function telaNotas() {
     <div class="notas-grade">${cards}</div>`;
 }
 
+function telaPontos() {
+  const resp = ehResp();
+  const s = saldo(); const res = reservado(); const livre = s - res;
+  const semana = somaMovs(S.movs.filter((m) => m.valor > 0 && m.dia >= addDias(hoje(), -6)));
+  const pedidas = S.trocas.filter((x) => x.status === 'pedida');
+  const antigas = S.trocas.filter((x) => x.status !== 'pedida').slice(0, 10);
+  const recs = S.recompensas.filter((r) => resp || r.ativa);
+
+  const pedidoHTML = (x) => `<li><div><b>${esc(x.titulo)}</b><small>${x.custo} pontos · ${esc(nome(x.pedido_por))} · ${relativo(diaLocal(x.pedido_em))}</small></div>
+    ${resp ? `<div class="acoes"><button class="ok" data-acao="troca" data-status="aprovada" data-id="${x.id}">Aprovar</button><button data-acao="troca" data-status="recusada" data-id="${x.id}">Recusar</button></div>`
+      : x.pedido_por === S.eu.id ? `<div class="acoes"><button data-acao="troca" data-status="cancelada" data-id="${x.id}">Cancelar</button></div>` : ''}</li>`;
+
+  const recHTML = (r) => {
+    const falta = r.custo - livre;
+    const botao = resp
+      ? `<button class="link" data-acao="editar-recompensa" data-id="${r.id}">editar</button>`
+      : falta > 0 ? `<small class="falta">faltam ${falta}</small>` : `<button class="prim" data-acao="pedir-troca" data-id="${r.id}">Trocar</button>`;
+    return `<li class="rec ${r.ativa ? '' : 'inativa'} ${!resp && falta <= 0 ? 'pode' : ''}">
+      <div class="rec-custo">${r.custo}<small>pontos</small></div>
+      <div class="rec-txt"><b>${esc(r.titulo)}</b>${r.descricao ? `<small>${esc(r.descricao)}</small>` : ''}${r.ativa ? '' : '<small>escondida</small>'}</div>
+      ${botao}</li>`;
+  };
+
+  const movHTML = (m) => {
+    const t = m.tarefa_id ? tarefa(m.tarefa_id) : null;
+    return `<li ${t ? `data-acao="abrir" data-id="${t.id}"` : ''}><span class="mov-dia">${fmtData(m.dia)}</span>
+      <span class="mov-txt">${esc(m.descricao || ORIGEM[m.origem])}<small>${ORIGEM[m.origem] || m.origem}${m.origem === 'manual' && m.criado_por ? ` · ${esc(nome(m.criado_por))}` : ''}</small></span>
+      <b class="${m.valor < 0 ? 'neg' : 'posi'}">${fmtPts(m.valor)}</b>
+      ${resp && m.origem === 'manual' ? `<button class="link perigo" data-acao="apagar-bonus" data-id="${m.id}">apagar</button>` : ''}</li>`;
+  };
+
+  const c = cfgPontos();
+  const campo = (k, rot) => `<label>${rot}<input type="number" name="${k}" min="0" step="1" value="${c[k] ?? 0}"></label>`;
+  const valores = resp ? `<details class="sec valores"><summary>Valores dos pontos</summary>
+    <form id="f-valores" class="form">
+      <p class="dica">Quanto vale cada coisa quando é concluída (ou aprovada, se precisar de confirmação). Uma tarefa também pode ter um valor próprio, no campo “Pontos” dela.</p>
+      <div class="grade-campos">${campo('rotina', 'Rotina (por dia)')}${campo('avulsa', 'Avulsa')}${campo('estudo', 'Sessão de estudo')}${campo('licao', 'Lição')}${campo('trabalho', 'Trabalho')}${campo('prova', 'Prova (fazer)')}</div>
+      <h3 class="sub">Sequência de rotina</h3>
+      <div class="grade-campos"><label>A cada (dias seguidos)<input type="number" name="seq_dias" min="0" value="${c.seq_dias}"></label><label>Bônus<input type="number" name="seq_bonus" min="0" value="${c.seq_bonus}"></label></div>
+      <h3 class="sub">Bônus de nota (0 a 20) — vale a maior faixa atingida</h3>
+      <div class="grade-campos">${[0, 1, 2].map((i) => `<label>Nota a partir de<input type="number" name="nota_min_${i}" min="0" max="20" step="0.5" value="${c.nota?.[i]?.[0] ?? ''}"></label><label>Bônus<input type="number" name="nota_val_${i}" min="0" value="${c.nota?.[i]?.[1] ?? ''}"></label>`).join('')}</div>
+      <h3 class="sub">Bônus de avaliação por conceito</h3>
+      <div class="grade-campos">${Object.keys(CONCEITOS).map((k) => `<label>${k} · ${CONCEITOS[k]}<input type="number" name="conc_${k}" min="0" value="${c.conceito?.[k] ?? 0}"></label>`).join('')}</div>
+      <footer class="modal-rod"><span class="flex"></span><button class="prim">Salvar valores</button></footer>
+    </form></details>` : '';
+
+  return `<div class="ola"><h1>Pontos</h1><p>${resp ? 'Os pontos entram sozinhos quando as tarefas são concluídas ou aprovadas. Nunca se perde pontos; eles só saem numa troca aprovada.' : 'Conclua tarefas, rotinas e boas notas para ganhar pontos e trocar por recompensas.'}</p></div>
+    <div class="saldo-box">
+      <div><b>${s}</b><small>pontos</small></div>
+      <div><b class="posi">+${semana}</b><small>nos últimos 7 dias</small></div>
+      ${res ? `<div><b>${res}</b><small>reservados em pedidos</small></div>` : ''}
+    </div>
+    ${pedidas.length ? secao('Pedidos de troca', `<ul class="lista-ag">${pedidas.map(pedidoHTML).join('')}</ul>`) : ''}
+    ${secao('Recompensas', `${recs.length ? `<ul class="recs">${recs.map(recHTML).join('')}</ul>` : '<p class="vazio">Nenhuma recompensa no catálogo ainda.</p>'}`, resp ? ' <button class="link" data-acao="editar-recompensa">+ nova recompensa</button>' : '')}
+    ${resp ? secao('Dar um bônus', `<form id="f-bonus" class="linha-form"><input name="valor" type="number" min="1" step="1" placeholder="Pontos" required class="curto"><input name="descricao" placeholder="Motivo (ex.: ajudou na mudança)" required><button>Dar</button></form>`) : ''}
+    ${secao('Extrato', S.movs.length ? `<ul class="extrato">${S.movs.slice(0, 80).map(movHTML).join('')}</ul>` : '<p class="vazio">Ainda não há pontos. Conclua uma tarefa para começar.</p>')}
+    ${antigas.length ? secao('Trocas anteriores', `<ul class="lista-cfg">${antigas.map((x) => `<li><span>${esc(x.titulo)}</span><small>${x.custo} pontos · ${relativo(diaLocal(x.pedido_em))}</small><span class="badge b-${x.status === 'aprovada' ? 'green' : 'gray'}">${TROCA[x.status]}</span></li>`).join('')}</ul>`) : ''}
+    ${valores}`;
+}
+
+function abrirRecompensa(id) {
+  const r = id ? S.recompensas.find((x) => x.id === id) : { ativa: true };
+  $('#modal-corpo').innerHTML = `<form id="f-recompensa" class="form" data-id="${id || ''}">
+    <header class="modal-cab"><h2>${id ? 'Editar recompensa' : 'Nova recompensa'}</h2><button type="button" class="x" data-acao="fechar" aria-label="Fechar">×</button></header>
+    <label>O que é<input name="titulo" required value="${esc(r.titulo || '')}" placeholder="Ex.: 30 min extra de videojogo"></label>
+    <div class="linha"><label>Custo em pontos<input type="number" name="custo" min="1" step="1" required value="${r.custo || ''}"></label></div>
+    <label>Detalhes<textarea name="descricao" rows="2" placeholder="Regras, quando pode usar…">${esc(r.descricao || '')}</textarea></label>
+    <label class="chk"><input type="checkbox" name="ativa" ${r.ativa ? 'checked' : ''}> Aparece no catálogo</label>
+    <footer class="modal-rod">${id ? `<button type="button" class="perigo" data-acao="apagar-recompensa" data-id="${id}">Apagar</button>` : ''}<span class="flex"></span><button type="button" data-acao="fechar">Cancelar</button><button class="prim">Salvar</button></footer>
+  </form>`;
+  $('#modal').showModal();
+}
+
 function telaMais() {
   const rotinas = S.tarefas.filter((t) => t.tipo === 'rotina').sort((a, b) => Number(b.ativa) - Number(a.ativa) || a.titulo.localeCompare(b.titulo));
   return `
@@ -491,6 +697,9 @@ function abrirTarefa(id, tipoNovo, extra = {}) {
     ${tipo === 'rotina' ? `<fieldset class="dias"><legend>Dias da semana</legend>${DIAS.map((d, i) => `<label class="dia-chk"><input type="checkbox" name="dias" value="${i}" ${(t.dias_semana || []).includes(i) ? 'checked' : ''}><span>${d}</span></label>`).join('')}</fieldset>
       <div class="linha"><label>Começa em<input type="date" name="inicio" value="${diaLocal(t.criado_em) || hoje()}"></label><label>Termina em (opcional)<input type="date" name="ate" value="${t.ate || ''}"></label></div>
       ${novo ? '' : `<label class="chk"><input type="checkbox" name="ativa" ${t.ativa ? 'checked' : ''}> Rotina ativa (desmarque para pausar, ex.: férias)</label>`}` : ''}
+    ${ehResp()
+      ? `<label class="campo-pts">Pontos ${ESTRELA}<input type="number" name="pontos" min="0" step="1" value="${t.pontos ?? ''}" placeholder="padrão: ${valorTarefa({ ...t, pontos: null })}"></label>`
+      : `<p class="dica">Vale <b>${valorTarefa(t)} pontos</b>${tipo === 'rotina' ? ' por dia' : ''}${t.categoria === 'prova' ? ' + bônus pela nota' : ''}. Só o responsável muda o valor.</p>`}
     <label>Detalhes<textarea name="descricao" rows="3" placeholder="Conteúdo, observações, lista…">${esc(t.descricao || '')}</textarea></label>
     <label class="chk"><input type="checkbox" name="precisa_confirmacao" ${t.precisa_confirmacao ? 'checked' : ''} ${confBloq ? 'disabled' : ''}> Precisa de confirmação do responsável ${confBloq ? '<small>(só o responsável muda)</small>' : ''}</label>
     ${novo && tipo === 'escola' ? `<fieldset class="sessoes so-aval"><legend><label class="chk"><input type="checkbox" name="criar_sessoes" ${t.categoria === 'prova' ? 'checked' : ''}> Criar sessões de estudo antes</label></legend>
@@ -550,6 +759,7 @@ async function salvarTarefa(f) {
     descricao: f.descricao.value.trim() || null,
     precisa_confirmacao: conf.disabled ? orig.precisa_confirmacao : conf.checked,
   };
+  if (f.pontos) row.pontos = f.pontos.value === '' ? null : Math.max(0, Math.round(Number(f.pontos.value)));
   if (tipo === 'rotina') {
     row.dias_semana = [...f.querySelectorAll('input[name=dias]:checked')].map((x) => Number(x.value));
     if (!row.dias_semana.length) return toast('Escolha pelo menos um dia da semana');
@@ -581,7 +791,9 @@ async function salvarTarefa(f) {
   }
   if (salvo.status === 'aguardando' && orig?.status !== 'aguardando') toast('Enviada para confirmação');
   $('#modal').close();
+  const antes = saldo();
   await recarregar();
+  if (saldo() > antes) toast(`+${saldo() - antes} ${ESTRELA} ${salvo.nota != null || salvo.conceito ? 'pela nota' : 'pela tarefa'}`);
 }
 
 function abrirDevolver(tipo, id) {
@@ -614,9 +826,16 @@ async function toggleRotina(id, dia) {
     await api.apagar('registros_rotina', reg.id);
   } else {
     const r = await api.inserir('registros_rotina', { tarefa_id: id, dia, status: 'feita' });
-    if (r.status === 'aguardando') toast('Enviada para confirmação');
+    return recarregarComGanho(r.status === 'aguardando' ? 'Enviada para confirmação' : 'Feita ✓');
   }
   await recarregar();
+}
+
+async function recarregarComGanho(msg) {
+  const antes = saldo();
+  await recarregar();
+  const g = saldo() - antes;
+  toast(g > 0 ? `${msg} · +${g} ${ESTRELA}` : msg);
 }
 
 const acoes = {
@@ -627,15 +846,31 @@ const acoes = {
   fechar: () => $('#modal').close(),
   concluir: async (el) => {
     const r = await api.atualizar('tarefas', el.dataset.id, { status: 'feita' });
-    toast(r.status === 'aguardando' ? 'Enviada para confirmação' : 'Feita ✓');
-    await recarregar();
+    await recarregarComGanho(r.status === 'aguardando' ? 'Enviada para confirmação' : 'Feita ✓');
   },
   rotina: (el) => toggleRotina(el.dataset.id, el.dataset.dia),
   aprovar: async (el) => {
     await api.atualizar(el.dataset.tipo === 'tarefa' ? 'tarefas' : 'registros_rotina', el.dataset.id, { status: 'feita' });
-    toast('Aprovada ✓');
+    await recarregarComGanho('Aprovada ✓');
+  },
+  troca: async (el) => {
+    const st = el.dataset.status;
+    await api.atualizar('trocas', el.dataset.id, { status: st });
+    toast({ aprovada: 'Troca aprovada ✓', recusada: 'Troca recusada', cancelada: 'Pedido cancelado' }[st]);
     await recarregar();
   },
+  'pedir-troca': (el) => confirmarDuplo(el, async () => {
+    const r = S.recompensas.find((x) => x.id === el.dataset.id);
+    await api.inserir('trocas', { recompensa_id: r.id, titulo: r.titulo, custo: r.custo });
+    toast('Pedido enviado. Agora é esperar a aprovação.');
+    await recarregar();
+  }),
+  'editar-recompensa': (el) => abrirRecompensa(el.dataset.id),
+  'apagar-recompensa': (el) => confirmarDuplo(el, async () => {
+    await api.apagar('recompensas', el.dataset.id);
+    $('#modal').close(); toast('Recompensa apagada'); await recarregar();
+  }),
+  'apagar-bonus': (el) => confirmarDuplo(el, async () => { await api.apagar('pontos_mov', el.dataset.id); await recarregar(); }),
   devolver: (el) => abrirDevolver(el.dataset.tipo, el.dataset.id),
   filtro: (el) => { S.filtro = el.dataset.valor; render(); },
   'ver-feitas': () => { S.verFeitas = !S.verFeitas; render(); },
@@ -698,6 +933,28 @@ document.addEventListener('submit', async (e) => {
       }
       $('#modal').close(); toast('Devolvida com o comentário'); await recarregar();
     }
+    if (f.id === 'f-recompensa') {
+      const row = { titulo: f.titulo.value.trim(), custo: Math.max(1, Math.round(Number(f.custo.value))), descricao: f.descricao.value.trim() || null, ativa: f.ativa.checked };
+      if (f.dataset.id) await api.atualizar('recompensas', f.dataset.id, row); else await api.inserir('recompensas', row);
+      $('#modal').close(); toast('Recompensa salva'); await recarregar();
+    }
+    if (f.id === 'f-bonus') {
+      const valor = Math.round(Number(f.valor.value));
+      if (!(valor > 0)) return toast('O bônus precisa ser maior que zero');
+      await api.inserir('pontos_mov', { valor, origem: 'manual', descricao: f.descricao.value.trim() });
+      f.reset(); toast(`Bônus de ${valor} pontos dado ✓`); await recarregar();
+    }
+    if (f.id === 'f-valores') {
+      const n = (name) => Math.max(0, Math.round(Number(f[name].value) || 0));
+      const pontos = {
+        rotina: n('rotina'), avulsa: n('avulsa'), estudo: n('estudo'), licao: n('licao'), trabalho: n('trabalho'), prova: n('prova'), avaliacao: 0,
+        seq_dias: n('seq_dias'), seq_bonus: n('seq_bonus'),
+        nota: [0, 1, 2].map((i) => [Number(f[`nota_min_${i}`].value), n(`nota_val_${i}`)]).filter(([m, v]) => m > 0 && v > 0).sort((a, b) => b[0] - a[0]),
+        conceito: Object.fromEntries(Object.keys(CONCEITOS).map((k) => [k, n(`conc_${k}`)])),
+      };
+      await api.atualizar('config', 1, { pontos });
+      toast('Valores salvos. Valem daqui para a frente.'); await recarregar();
+    }
     if (f.id === 'f-materia') {
       await api.inserir('materias', { nome: f.nome.value.trim(), cor: f.cor.value });
       await recarregar();
@@ -735,17 +992,19 @@ function toast(msg) {
 }
 
 function render() {
-  const telas = { hoje: telaHoje, quadro: telaQuadro, agenda: telaAgenda, notas: telaNotas, mais: telaMais };
+  const telas = { hoje: telaHoje, quadro: telaQuadro, agenda: telaAgenda, notas: telaNotas, pontos: telaPontos, mais: telaMais };
+  const aberto = document.querySelector('details.valores')?.open;
   if (!telas[S.aba]) S.aba = 'hoje';
   $('#main').innerHTML = telas[S.aba]();
   $('#main').dataset.aba = S.aba;
+  if (aberto) { const d = document.querySelector('details.valores'); if (d) d.open = true; }
   const nav = ABAS.map(([k, r]) => `<button data-acao="aba" data-aba="${k}" class="${S.aba === k ? 'ativo' : ''}">${icone(k)}<span>${r}</span></button>`).join('');
   $('#abas-topo').innerHTML = nav;
   $('#abas-baixo').innerHTML = nav;
   $('#abas-baixo').hidden = false;
   $('#fab').hidden = false;
-  const pend = S.tarefas.filter((t) => t.status === 'aguardando').length + S.registros.filter((r) => r.status === 'aguardando').length;
-  $('#quem').innerHTML = `${pend && ehResp() ? `<span class="pend" title="Aguardando você">${pend}</span>` : ''}<span>${esc(S.eu.nome)}</span>${api.demo ? '<span class="tag t-conf">demo</span>' : ''}`;
+  const pend = S.tarefas.filter((t) => t.status === 'aguardando').length + S.registros.filter((r) => r.status === 'aguardando').length + S.trocas.filter((x) => x.status === 'pedida').length;
+  $('#quem').innerHTML = `${pend && ehResp() ? `<span class="pend" title="Aguardando você">${pend}</span>` : ''}<button class="saldo-chip" data-acao="aba" data-aba="pontos" title="Pontos">${ESTRELA} ${saldo()}</button><span class="nome-eu">${esc(S.eu.nome)}</span>${api.demo ? '<span class="tag t-conf">demo</span>' : ''}`;
 }
 
 async function recarregar() {
