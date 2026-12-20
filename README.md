@@ -58,9 +58,37 @@ sw.js                  service worker (abre rápido e funciona com internet ruim
 manifest.webmanifest   dados para instalar como app
 icones/                ícones do app
 supabase/schema.sql    tabelas, regras de confirmação, segurança (RLS) e tempo real
+supabase/fase2-pontos.sql    pontos, recompensas, trocas e os gatilhos que lançam os pontos
+supabase/fase2-telegram.sql  vínculo do Telegram, avisos do banco para o bot e relógio (pg_cron)
+supabase/functions/bot/      o bot do Telegram (Supabase Edge Function)
 ```
+
+## Pontos
+
+- Entram sozinhos quando uma tarefa ou rotina é concluída (ou aprovada, se precisar de confirmação).
+- Bônus de sequência (a cada N dias seguidos de uma rotina) e de nota/conceito.
+- Nunca se perde pontos; eles só saem numa troca aprovada. Desmarcar algo feito por engano tira os pontos daquilo.
+- O responsável muda os valores na aba **Pontos → Valores dos pontos** e pode dar um valor próprio a uma tarefa.
+
+## Bot do Telegram (uma vez)
+
+A função `bot` e o banco já estão prontos no Supabase. Falta:
+
+1. No Telegram, fale com **@BotFather** → `/newbot` → escolha nome e usuário. Ele devolve um **token**.
+2. No Supabase: **Edge Functions → Secrets → Add new secret**: nome `TELEGRAM_TOKEN`, valor = o token. Salve.
+3. Abra no navegador `https://iajumkyehftpmhahonip.supabase.co/functions/v1/bot?setup=1`
+   (liga o bot ao Supabase; deve mostrar `"webhook": true` e o nome do bot).
+4. Crie um grupo no Telegram com vocês dois e adicione o bot.
+5. No app, **Mais → Telegram → Gerar código**, e mande no grupo `/vincular CÓDIGO`.
+   Primeiro o responsável (isso define o grupo), depois o filho, cada um no seu celular.
+
+Avisos: resumo às 07:30, lembrete às 21:00 (só se houver algo pendente) e resumo da semana no domingo às 19:00, hora de Lisboa.
+Comandos no grupo: `/hoje`, `/provas`, `/saldo`, `/semana`, `/ajuda`.
+Os botões **Aprovar/Devolver/Recusar** só funcionam para o responsável.
+
+Para republicar a função depois de mudar o código: cole `supabase/functions/bot/index.ts` em
+Edge Functions → bot → Code → Deploy (a verificação de JWT fica **desligada**).
 
 ## Próximas fases
 
-- **Fase 2**: pontos (valores definidos pelo responsável, bônus de sequência e de nota), catálogo de recompensas, extrato e bot do Telegram num grupo de vocês dois (avisos da manhã e da tarde, resumo de domingo, aprovar/devolver pelo Telegram).
 - **Fase 3**: comunicados da escola (PDF, imagem, docx) lidos pelo Claude Code, com as provas e trabalhos sugeridos e aprovados no app.

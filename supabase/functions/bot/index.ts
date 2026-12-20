@@ -178,18 +178,46 @@ async function evento(tab: string, id: string) {
   }
 }
 
+/* ---------------- resumo da semana (domingo) ---------------- */
+async function semana(dia: string) {
+  const ini = addDias(dia, -6);
+  const [{ data: ts }, { data: regs }, { data: movs }] = await Promise.all([
+    sb.from('tarefas').select('*'),
+    sb.from('registros_rotina').select('tarefa_id, dia, status').gte('dia', ini).lte('dia', dia),
+    sb.from('pontos_mov').select('valor, origem').gte('dia', ini).lte('dia', dia),
+  ]);
+  const tarefas = (ts ?? []) as Tarefa[];
+  let previstas = 0;
+  for (let d = ini; d <= dia; d = addDias(d, 1)) previstas += tarefas.filter((t) => t.tipo === 'rotina' && agendada(t, d)).length;
+  const cumpridas = (regs ?? []).filter((r) => r.status === 'feita').length;
+  const ganhos = (movs ?? []).filter((m) => m.valor > 0).reduce((s, m) => s + m.valor, 0);
+  const feitas = tarefas.filter((t) => t.tipo !== 'rotina' && t.status === 'feita' && t.concluida_em && diaLisboa(t.concluida_em) >= ini).length;
+  const notas = tarefas.filter((t) => t.prazo >= ini && t.prazo <= dia && (t.nota != null || t.conceito));
+  const proximas = tarefas.filter((t) => ['prova', 'trabalho'].includes(t.categoria) && t.status !== 'feita' && t.prazo > dia && t.prazo <= addDias(dia, 7))
+    .sort((a, b) => a.prazo.localeCompare(b.prazo));
+  const l = [
+    `📊 <b>Resumo da semana</b> (${fmtData(ini)} a ${fmtData(dia)})`,
+    '',
+    `✅ Rotinas: <b>${cumpridas}</b> de ${previstas}${previstas ? ` (${Math.round((100 * cumpridas) / previstas)}%)` : ''}`,
+    `📌 Tarefas concluídas: <b>${feitas}</b>`,
+    `⭐ Pontos ganhos: <b>${ganhos}</b> · saldo ${await saldo()}`,
+  ];
+  if (notas.length) l.push('', '<b>Notas</b>', ...notas.map((t) => `• ${esc(t.titulo)}: <b>${t.categoria === 'avaliacao' ? t.conceito : fmtNota(t.nota)}</b>`));
+  l.push('', proximas.length ? '<b>Próxima semana</b>' : 'Nenhuma prova ou trabalho na próxima semana.', ...proximas.map((p) => `• ${fmtData(p.prazo)} — ${esc(p.titulo)}`));
+  return l.join('\n');
+}
+
 /* ---------------- relógio ---------------- */
 async function relogio() {
   const cfg = await config();
   const { dia, hora } = agoraLisboa();
+  const dentro = (h?: string) => { if (!h) return false; const a = minutos(hora) - minutos(h); return a >= 0 && a <= 90; };   // até 1h30 depois
   for (const modo of ['manha', 'noite'] as const) {
-    const h = cfg.telegram?.[modo];
-    if (!h) continue;
-    const atraso = minutos(hora) - minutos(h);
-    if (atraso < 0 || atraso > 90) continue;           // só dentro de 1h30 depois do horário
+    if (!dentro(cfg.telegram?.[modo])) continue;
     const texto = await resumo(dia, modo);
     if (texto && (await primeiraVez(`resumo:${modo}:${dia}`))) await enviar(texto);
   }
+  if (dow(dia) === 0 && dentro(cfg.telegram?.semana ?? '19:00') && (await primeiraVez(`semana:${dia}`))) await enviar(await semana(dia));
 }
 
 /* ---------------- Telegram ---------------- */
@@ -197,6 +225,7 @@ const AJUDA = [
   '<b>Comandos</b>',
   '/hoje — o que há para hoje',
   '/provas — provas e trabalhos das próximas 2 semanas',
+  '/semana — resumo dos últimos 7 dias (sai sozinho no domingo à noite)',
   '/saldo — pontos e últimas movimentações',
   '/vincular CÓDIGO — liga o seu Telegram ao app (o código está em Mais → Telegram)',
   '',
@@ -253,6 +282,7 @@ async function mensagem(m: any) {
   if (!cmd) return;
   const { dia } = agoraLisboa();
   if (cmd === 'hoje') return responder((await resumo(dia, 'comando'))!);
+  if (cmd === 'semana') return responder(await semana(dia));
   if (cmd === 'provas') {
     const { data } = await sb.from('tarefas').select('titulo, prazo, categoria').in('categoria', ['prova', 'trabalho'])
       .neq('status', 'feita').gte('prazo', dia).lte('prazo', addDias(dia, 14)).order('prazo');
@@ -315,6 +345,7 @@ Deno.serve(async (req) => {
         { command: 'hoje', description: 'O que há para hoje' },
         { command: 'provas', description: 'Provas e trabalhos das próximas 2 semanas' },
         { command: 'saldo', description: 'Pontos' },
+        { command: 'semana', description: 'Resumo dos últimos 7 dias' },
         { command: 'ajuda', description: 'Como usar' },
       ] });
       const cfg = await config();
