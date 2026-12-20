@@ -14,7 +14,7 @@ create table if not exists public.config (
   id       int primary key default 1 check (id = 1),
   pontos   jsonb not null default '{
     "rotina": 1, "avulsa": 1, "estudo": 1, "licao": 1, "trabalho": 1, "prova": 1, "avaliacao": 0,
-    "seq_dias": 7, "seq_bonus": 20,
+    "seq_dias": 7, "seq_bonus": 10,
     "nota": [[17, 50], [14, 25], [10, 10]]
   }'::jsonb,
   telegram jsonb not null default '{}'::jsonb      -- chat_id do grupo e horários dos avisos (o token NÃO fica aqui)

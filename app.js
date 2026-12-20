@@ -25,7 +25,7 @@ const TIPO = { rotina: 'Rotina', escola: 'Escola', avulsa: 'Avulsa' };
 // Valores padrão dos pontos (os mesmos do banco; o responsável muda na aba Pontos)
 const PADRAO_PONTOS = {
   rotina: 1, avulsa: 1, estudo: 1, licao: 1, trabalho: 1, prova: 1, avaliacao: 0,
-  seq_dias: 7, seq_bonus: 20, nota: [[17, 50], [14, 25], [10, 10]],
+  seq_dias: 7, seq_bonus: 10, nota: [[17, 50], [14, 25], [10, 10]],
 };
 const ORIGEM = { tarefa: 'Tarefa', rotina: 'Rotina', sequencia: 'Sequência', nota: 'Nota', troca: 'Troca', manual: 'Bônus' };
 const TROCA = { pedida: 'Pedida', aprovada: 'Aprovada', recusada: 'Recusada', cancelada: 'Cancelada' };

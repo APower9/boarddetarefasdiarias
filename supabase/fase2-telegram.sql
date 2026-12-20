@@ -125,3 +125,8 @@ select cron.schedule('bot-relogio', '*/15 * * * *', $cron$
                        headers := '{"Content-Type": "application/json"}'::jsonb)
     from public.config where id = 1 and telegram ? 'funcao_url'
 $cron$);
+
+-- O bot (Edge Function) usa a chave service_role: ela precisa de acesso às tabelas.
+grant usage on schema public to service_role;
+grant all on all tables in schema public to service_role;
+grant all on all sequences in schema public to service_role;
