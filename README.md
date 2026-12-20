@@ -65,8 +65,9 @@ supabase/functions/bot/      o bot do Telegram (Supabase Edge Function)
 
 ## Pontos
 
-- Entram sozinhos quando uma tarefa ou rotina é concluída (ou aprovada, se precisar de confirmação).
-- Bônus de sequência (a cada N dias seguidos de uma rotina) e de nota/conceito.
+- Cada tarefa ou rotina concluída (ou aprovada, se precisar de confirmação) vale 1 ponto.
+- Bônus de sequência (a cada N dias seguidos de uma rotina) e de nota de teste (0 a 20). Avaliação por conceito não dá bônus.
+- Troca: cada 100 pontos valem 5 €.
 - Nunca se perde pontos; eles só saem numa troca aprovada. Desmarcar algo feito por engano tira os pontos daquilo.
 - O responsável muda os valores na aba **Pontos → Valores dos pontos** e pode dar um valor próprio a uma tarefa.
 

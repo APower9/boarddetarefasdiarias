@@ -24,8 +24,8 @@ const CONCEITOS = { F: 'Fraco', I: 'Insuficiente', S: 'Suficiente', B: 'Bom', MB
 const TIPO = { rotina: 'Rotina', escola: 'Escola', avulsa: 'Avulsa' };
 // Valores padrão dos pontos (os mesmos do banco; o responsável muda na aba Pontos)
 const PADRAO_PONTOS = {
-  rotina: 5, avulsa: 10, estudo: 10, licao: 5, trabalho: 15, prova: 0, avaliacao: 0,
-  seq_dias: 7, seq_bonus: 20, nota: [[17, 50], [14, 25], [10, 10]], conceito: { S: 10, B: 25, MB: 50 },
+  rotina: 1, avulsa: 1, estudo: 1, licao: 1, trabalho: 1, prova: 1, avaliacao: 0,
+  seq_dias: 7, seq_bonus: 20, nota: [[17, 50], [14, 25], [10, 10]],
 };
 const ORIGEM = { tarefa: 'Tarefa', rotina: 'Rotina', sequencia: 'Sequência', nota: 'Nota', troca: 'Troca', manual: 'Bônus' };
 const TROCA = { pedida: 'Pedida', aprovada: 'Aprovada', recusada: 'Recusada', cancelada: 'Cancelada' };
@@ -75,7 +75,6 @@ function valorTarefa(t, c) {
 }
 function bonusNota(t, c) {
   const cfg = cfgPontos(c);
-  if (t.categoria === 'avaliacao' && t.conceito) return Number(cfg.conceito?.[t.conceito]) || 0;
   if (['prova', 'trabalho'].includes(t.categoria) && t.nota != null) {
     for (const [min, v] of cfg.nota || []) if (Number(t.nota) >= min) return Number(v);
   }
@@ -208,7 +207,7 @@ function criarApiLocal() {
       if (!v || n.nota !== v.nota || n.conceito !== v.conceito || n.categoria !== v.categoria) {
         const b = bonusNota(n, c);
         tirar(`nota:${n.id}`);
-        if (b > 0) lancar({ valor: b, origem: 'nota', ref: `nota:${n.id}`, tarefa_id: n.id, descricao: `Bônus de ${n.categoria === 'avaliacao' ? 'avaliação ' + n.conceito : 'nota ' + fmtNota(n.nota)} · ${n.titulo}` });
+        if (b > 0) lancar({ valor: b, origem: 'nota', ref: `nota:${n.id}`, tarefa_id: n.id, descricao: `Bônus de nota ${fmtNota(n.nota)} · ${n.titulo}` });
       }
     }
     if (tab === 'registros_rotina' && n.status === 'feita' && v?.status !== 'feita') {
@@ -320,10 +319,7 @@ function dadosDemo() {
 function recompensasExemplo() {
   const r = (titulo, custo, descricao = null) => ({ id: uid(), titulo, custo, descricao, ativa: true, criado_em: agora() });
   return [
-    r('30 min extra de videojogo', 50),
-    r('Escolher o jantar de sábado', 80),
-    r('Saída com os amigos (com boleia)', 150),
-    r('10 € para gastar', 300),
+    r('5 € para gastar', 100, 'Cada 100 pontos valem 5 €.'),
   ];
 }
 
@@ -605,8 +601,6 @@ function telaPontos() {
       <div class="grade-campos"><label>A cada (dias seguidos)<input type="number" name="seq_dias" min="0" value="${c.seq_dias}"></label><label>Bônus<input type="number" name="seq_bonus" min="0" value="${c.seq_bonus}"></label></div>
       <h3 class="sub">Bônus de nota (0 a 20) — vale a maior faixa atingida</h3>
       <div class="grade-campos">${[0, 1, 2].map((i) => `<label>Nota a partir de<input type="number" name="nota_min_${i}" min="0" max="20" step="0.5" value="${c.nota?.[i]?.[0] ?? ''}"></label><label>Bônus<input type="number" name="nota_val_${i}" min="0" value="${c.nota?.[i]?.[1] ?? ''}"></label>`).join('')}</div>
-      <h3 class="sub">Bônus de avaliação por conceito</h3>
-      <div class="grade-campos">${Object.keys(CONCEITOS).map((k) => `<label>${k} · ${CONCEITOS[k]}<input type="number" name="conc_${k}" min="0" value="${c.conceito?.[k] ?? 0}"></label>`).join('')}</div>
       <footer class="modal-rod"><span class="flex"></span><button class="prim">Salvar valores</button></footer>
     </form></details>` : '';
 
@@ -964,7 +958,6 @@ document.addEventListener('submit', async (e) => {
         rotina: n('rotina'), avulsa: n('avulsa'), estudo: n('estudo'), licao: n('licao'), trabalho: n('trabalho'), prova: n('prova'), avaliacao: 0,
         seq_dias: n('seq_dias'), seq_bonus: n('seq_bonus'),
         nota: [0, 1, 2].map((i) => [Number(f[`nota_min_${i}`].value), n(`nota_val_${i}`)]).filter(([m, v]) => m > 0 && v > 0).sort((a, b) => b[0] - a[0]),
-        conceito: Object.fromEntries(Object.keys(CONCEITOS).map((k) => [k, n(`conc_${k}`)])),
       };
       await api.atualizar('config', 1, { pontos });
       toast('Valores salvos. Valem daqui para a frente.'); await recarregar();
